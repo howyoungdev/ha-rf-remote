@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add an RF device",
+        "description": "Pick a Radio Frequency transmitter and give this device a name. After it is added, use Configure to add buttons and switches.",
+        "data": {
+          "name": "Device name",
+          "transmitter": "RF transmitter"
+        }
+      }
+    },
+    "abort": {
+      "no_transmitter": "No compatible Radio Frequency transmitter is available. Set one up first (e.g. Sonoff RF Bridge, Broadlink, or an ESPHome node exposing a radio_frequency entity).",
+      "rf_platform_missing": "The Radio Frequency entity platform is not available. RF Remote needs Home Assistant 2026.5 or later.",
+      "already_configured": "This combination of name and transmitter is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Manage commands",
+        "description": "Add, remove, or save the buttons and switches on this device."
+      },
+      "add_button": {
+        "title": "Add a button",
+        "description": "A button sends one RF code each time it is pressed. Enter the pulse timings as alternating positive (mark) and negative (space) microseconds. Accepts a comma-separated list or a JSON array.",
+        "data": {
+          "name": "Button name",
+          "frequency": "Frequency (Hz)",
+          "timings": "Pulse timings (µs)",
+          "repeat_count": "Repeat count"
+        }
+      },
+      "add_switch": {
+        "title": "Add a switch",
+        "description": "A switch sends one code when turned on and another when turned off. Each is a list of alternating positive and negative microsecond pulses.",
+        "data": {
+          "name": "Switch name",
+          "frequency": "Frequency (Hz)",
+          "on_timings": "On-code timings (µs)",
+          "off_timings": "Off-code timings (µs)",
+          "repeat_count": "Repeat count"
+        }
+      },
+      "remove": {
+        "title": "Remove a command",
+        "data": {
+          "target": "Command to remove"
+        }
+      }
+    },
+    "menu_options": {
+      "add_button": "Add a button",
+      "add_switch": "Add a switch",
+      "remove": "Remove a command",
+      "save": "Save and close"
+    },
+    "error": {
+      "invalid_timings": "Timings must be a comma-separated list or JSON array of integers (microseconds)."
+    }
+  }
+}
