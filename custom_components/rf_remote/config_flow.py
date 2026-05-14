@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
+from homeassistant.setup import async_setup_component
 
 from .const import (
     CONF_BUTTONS,
@@ -105,6 +106,12 @@ class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
         except ImportError:
             return self.async_abort(reason="rf_platform_missing")
 
+        # The radio_frequency component is loaded on demand (by transmitter
+        # integrations that depend on it). Ensure it's loaded before querying
+        # its API — otherwise async_get_transmitters raises HomeAssistantError.
+        if "radio_frequency" not in self.hass.config.components:
+            await async_setup_component(self.hass, "radio_frequency", {})
+
         try:
             transmitters = await async_get_transmitters(
                 self.hass,
@@ -112,7 +119,7 @@ class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
                 modulation=ModulationType.OOK,
             )
         except HomeAssistantError:
-            return self.async_abort(reason="rf_platform_missing")
+            transmitters = []
 
         if not transmitters:
             return self.async_abort(reason="no_transmitter")
