@@ -90,6 +90,99 @@ def _timings_selector() -> selector.TextSelector:
     return selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 
 
+def _format_timings(timings: list[int]) -> str:
+    """Render stored timings as a CSV string for a pre-filled edit form."""
+    return ", ".join(str(int(x)) for x in timings)
+
+
+def _required(key: str, default: Any) -> vol.Required:
+    """Build a vol.Required with an optional default."""
+    if default is vol.UNDEFINED:
+        return vol.Required(key)
+    return vol.Required(key, default=default)
+
+
+def _button_schema(
+    *,
+    default_frequency: int,
+    defaults: dict[str, Any] | None = None,
+) -> vol.Schema:
+    """Schema for the add/edit-button form."""
+    d = defaults or {}
+    return vol.Schema(
+        {
+            _required(CONF_NAME, d.get(CONF_NAME, vol.UNDEFINED)): selector.TextSelector(),
+            vol.Required(
+                CONF_FREQUENCY, default=default_frequency
+            ): _frequency_selector(),
+            _required(
+                CONF_TIMINGS, d.get(CONF_TIMINGS, vol.UNDEFINED)
+            ): _timings_selector(),
+            vol.Required(
+                CONF_REPEAT_COUNT,
+                default=d.get(CONF_REPEAT_COUNT, DEFAULT_REPEAT_COUNT),
+            ): _repeat_selector(),
+        }
+    )
+
+
+def _switch_schema(
+    *,
+    default_frequency: int,
+    defaults: dict[str, Any] | None = None,
+) -> vol.Schema:
+    """Schema for the add/edit-switch form."""
+    d = defaults or {}
+    return vol.Schema(
+        {
+            _required(CONF_NAME, d.get(CONF_NAME, vol.UNDEFINED)): selector.TextSelector(),
+            vol.Required(
+                CONF_FREQUENCY, default=default_frequency
+            ): _frequency_selector(),
+            _required(
+                "on_timings", d.get("on_timings", vol.UNDEFINED)
+            ): _timings_selector(),
+            _required(
+                "off_timings", d.get("off_timings", vol.UNDEFINED)
+            ): _timings_selector(),
+            vol.Required(
+                CONF_REPEAT_COUNT,
+                default=d.get(CONF_REPEAT_COUNT, DEFAULT_REPEAT_COUNT),
+            ): _repeat_selector(),
+        }
+    )
+
+
+def _list_commands(
+    buttons: list[dict[str, Any]], switches: list[dict[str, Any]]
+) -> list[tuple[str, str, str]]:
+    """Return [(id, kind, name), ...] for all configured commands."""
+    items: list[tuple[str, str, str]] = []
+    for btn in buttons:
+        items.append((btn[CONF_ID], "button", btn[CONF_NAME]))
+    for sw in switches:
+        items.append((sw[CONF_ID], "switch", sw[CONF_NAME]))
+    return items
+
+
+def _target_schema(items: list[tuple[str, str, str]]) -> vol.Schema:
+    """Schema for picking a command by ID from a labelled list."""
+    options = [
+        selector.SelectOptionDict(value=cid, label=f"[{kind}] {name}")
+        for cid, kind, name in items
+    ]
+    return vol.Schema(
+        {
+            vol.Required("target"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=options,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
+        }
+    )
+
+
 FREQUENCY_PRESETS: list[selector.SelectOptionDict] = [
     selector.SelectOptionDict(value="315000000", label="315 MHz"),
     selector.SelectOptionDict(value="433000000", label="433 MHz"),
@@ -199,14 +292,44 @@ class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class RfRemoteOptionsFlow(OptionsFlow):
-    """Add, remove, and persist button/switch commands on an entry."""
+    """Add, edit, and remove button/switch commands on an entry."""
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        self._options: dict[str, list[dict[str, Any]]] = {
-            CONF_BUTTONS: [dict(b) for b in entry.options.get(CONF_BUTTONS, [])],
-            CONF_SWITCHES: [dict(s) for s in entry.options.get(CONF_SWITCHES, [])],
-        }
+        self._edit_target_id: str | None = None
+
+    def _buttons(self) -> list[dict[str, Any]]:
+        return list(self._entry.options.get(CONF_BUTTONS, []))
+
+    def _switches(self) -> list[dict[str, Any]]:
+        return list(self._entry.options.get(CONF_SWITCHES, []))
+
+    def _find_command(
+        self, command_id: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Return (list_key, command) for the given ID, or None."""
+        for btn in self._buttons():
+            if btn[CONF_ID] == command_id:
+                return CONF_BUTTONS, btn
+        for sw in self._switches():
+            if sw[CONF_ID] == command_id:
+                return CONF_SWITCHES, sw
+        return None
+
+    def _save(
+        self,
+        *,
+        buttons: list[dict[str, Any]] | None = None,
+        switches: list[dict[str, Any]] | None = None,
+    ) -> ConfigFlowResult:
+        """Persist a full options dict and close the dialog."""
+        return self.async_create_entry(
+            title="",
+            data={
+                CONF_BUTTONS: self._buttons() if buttons is None else buttons,
+                CONF_SWITCHES: self._switches() if switches is None else switches,
+            },
+        )
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -214,8 +337,29 @@ class RfRemoteOptionsFlow(OptionsFlow):
         """Show the top-level menu."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_button", "add_switch", "remove", "save"],
+            menu_options=["add", "edit", "remove"],
         )
+
+    async def async_step_add(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Sub-menu: pick the type of command to add."""
+        return self.async_show_menu(
+            step_id="add",
+            menu_options=["button", "switch"],
+        )
+
+    async def async_step_button(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Menu router: 'Button' choice from the add sub-menu."""
+        return await self.async_step_add_button()
+
+    async def async_step_switch(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Menu router: 'Switch' choice from the add sub-menu."""
+        return await self.async_step_add_switch()
 
     async def async_step_add_button(
         self, user_input: dict[str, Any] | None = None
@@ -228,32 +372,23 @@ class RfRemoteOptionsFlow(OptionsFlow):
             except vol.Invalid:
                 errors[CONF_TIMINGS] = "invalid_timings"
             else:
-                self._options[CONF_BUTTONS].append(
-                    {
-                        CONF_ID: uuid.uuid4().hex,
-                        CONF_NAME: user_input[CONF_NAME],
-                        CONF_FREQUENCY: int(user_input[CONF_FREQUENCY]),
-                        CONF_TIMINGS: timings,
-                        CONF_REPEAT_COUNT: int(user_input[CONF_REPEAT_COUNT]),
-                    }
-                )
-                return await self.async_step_init()
+                new_button = {
+                    CONF_ID: uuid.uuid4().hex,
+                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_FREQUENCY: int(user_input[CONF_FREQUENCY]),
+                    CONF_TIMINGS: timings,
+                    CONF_REPEAT_COUNT: int(user_input[CONF_REPEAT_COUNT]),
+                }
+                return self._save(buttons=[*self._buttons(), new_button])
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_NAME): selector.TextSelector(),
-                vol.Required(
-                    CONF_FREQUENCY,
-                    default=self._entry.data.get(CONF_FREQUENCY, DEFAULT_FREQUENCY),
-                ): _frequency_selector(),
-                vol.Required(CONF_TIMINGS): _timings_selector(),
-                vol.Required(
-                    CONF_REPEAT_COUNT, default=DEFAULT_REPEAT_COUNT
-                ): _repeat_selector(),
-            }
-        )
         return self.async_show_form(
-            step_id="add_button", data_schema=schema, errors=errors
+            step_id="add_button",
+            data_schema=_button_schema(
+                default_frequency=self._entry.data.get(
+                    CONF_FREQUENCY, DEFAULT_FREQUENCY
+                ),
+            ),
+            errors=errors,
         )
 
     async def async_step_add_switch(
@@ -272,75 +407,156 @@ class RfRemoteOptionsFlow(OptionsFlow):
                     CONF_FREQUENCY: int(user_input[CONF_FREQUENCY]),
                     CONF_REPEAT_COUNT: int(user_input[CONF_REPEAT_COUNT]),
                 }
-                self._options[CONF_SWITCHES].append(
-                    {
-                        CONF_ID: uuid.uuid4().hex,
-                        CONF_NAME: user_input[CONF_NAME],
-                        CONF_ON: {**code_meta, CONF_TIMINGS: on_timings},
-                        CONF_OFF: {**code_meta, CONF_TIMINGS: off_timings},
-                    }
-                )
-                return await self.async_step_init()
+                new_switch = {
+                    CONF_ID: uuid.uuid4().hex,
+                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_ON: {**code_meta, CONF_TIMINGS: on_timings},
+                    CONF_OFF: {**code_meta, CONF_TIMINGS: off_timings},
+                }
+                return self._save(switches=[*self._switches(), new_switch])
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_NAME): selector.TextSelector(),
-                vol.Required(
-                    CONF_FREQUENCY,
-                    default=self._entry.data.get(CONF_FREQUENCY, DEFAULT_FREQUENCY),
-                ): _frequency_selector(),
-                vol.Required("on_timings"): _timings_selector(),
-                vol.Required("off_timings"): _timings_selector(),
-                vol.Required(
-                    CONF_REPEAT_COUNT, default=DEFAULT_REPEAT_COUNT
-                ): _repeat_selector(),
-            }
-        )
         return self.async_show_form(
-            step_id="add_switch", data_schema=schema, errors=errors
+            step_id="add_switch",
+            data_schema=_switch_schema(
+                default_frequency=self._entry.data.get(
+                    CONF_FREQUENCY, DEFAULT_FREQUENCY
+                ),
+            ),
+            errors=errors,
+        )
+
+    async def async_step_edit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a command to edit, then route to the matching form."""
+        items = _list_commands(self._buttons(), self._switches())
+        if not items:
+            return await self.async_step_init()
+
+        if user_input is not None:
+            found = self._find_command(user_input["target"])
+            if found is None:
+                return await self.async_step_init()
+            self._edit_target_id = user_input["target"]
+            list_key, _ = found
+            if list_key == CONF_BUTTONS:
+                return await self.async_step_edit_button()
+            return await self.async_step_edit_switch()
+
+        return self.async_show_form(
+            step_id="edit",
+            data_schema=_target_schema(items),
+        )
+
+    async def async_step_edit_button(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit an existing button command in place."""
+        if self._edit_target_id is None:
+            return await self.async_step_init()
+        found = self._find_command(self._edit_target_id)
+        if found is None or found[0] != CONF_BUTTONS:
+            return await self.async_step_init()
+        existing = found[1]
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                timings = _parse_timings(user_input[CONF_TIMINGS])
+            except vol.Invalid:
+                errors[CONF_TIMINGS] = "invalid_timings"
+            else:
+                updated = {
+                    CONF_ID: existing[CONF_ID],
+                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_FREQUENCY: int(user_input[CONF_FREQUENCY]),
+                    CONF_TIMINGS: timings,
+                    CONF_REPEAT_COUNT: int(user_input[CONF_REPEAT_COUNT]),
+                }
+                buttons = [
+                    updated if b[CONF_ID] == existing[CONF_ID] else b
+                    for b in self._buttons()
+                ]
+                return self._save(buttons=buttons)
+
+        return self.async_show_form(
+            step_id="edit_button",
+            data_schema=_button_schema(
+                default_frequency=existing[CONF_FREQUENCY],
+                defaults={
+                    CONF_NAME: existing[CONF_NAME],
+                    CONF_TIMINGS: _format_timings(existing[CONF_TIMINGS]),
+                    CONF_REPEAT_COUNT: existing[CONF_REPEAT_COUNT],
+                },
+            ),
+            errors=errors,
+        )
+
+    async def async_step_edit_switch(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit an existing switch command in place."""
+        if self._edit_target_id is None:
+            return await self.async_step_init()
+        found = self._find_command(self._edit_target_id)
+        if found is None or found[0] != CONF_SWITCHES:
+            return await self.async_step_init()
+        existing = found[1]
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                on_timings = _parse_timings(user_input["on_timings"])
+                off_timings = _parse_timings(user_input["off_timings"])
+            except vol.Invalid:
+                errors["base"] = "invalid_timings"
+            else:
+                code_meta = {
+                    CONF_FREQUENCY: int(user_input[CONF_FREQUENCY]),
+                    CONF_REPEAT_COUNT: int(user_input[CONF_REPEAT_COUNT]),
+                }
+                updated = {
+                    CONF_ID: existing[CONF_ID],
+                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_ON: {**code_meta, CONF_TIMINGS: on_timings},
+                    CONF_OFF: {**code_meta, CONF_TIMINGS: off_timings},
+                }
+                switches = [
+                    updated if s[CONF_ID] == existing[CONF_ID] else s
+                    for s in self._switches()
+                ]
+                return self._save(switches=switches)
+
+        return self.async_show_form(
+            step_id="edit_switch",
+            data_schema=_switch_schema(
+                default_frequency=existing[CONF_ON][CONF_FREQUENCY],
+                defaults={
+                    CONF_NAME: existing[CONF_NAME],
+                    "on_timings": _format_timings(existing[CONF_ON][CONF_TIMINGS]),
+                    "off_timings": _format_timings(existing[CONF_OFF][CONF_TIMINGS]),
+                    CONF_REPEAT_COUNT: existing[CONF_ON][CONF_REPEAT_COUNT],
+                },
+            ),
+            errors=errors,
         )
 
     async def async_step_remove(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Remove a configured command."""
-        items: list[tuple[str, str, str]] = []
-        for btn in self._options[CONF_BUTTONS]:
-            items.append((btn[CONF_ID], "button", btn[CONF_NAME]))
-        for sw in self._options[CONF_SWITCHES]:
-            items.append((sw[CONF_ID], "switch", sw[CONF_NAME]))
-
+        items = _list_commands(self._buttons(), self._switches())
         if not items:
             return await self.async_step_init()
 
         if user_input is not None:
             target = user_input["target"]
-            self._options[CONF_BUTTONS] = [
-                b for b in self._options[CONF_BUTTONS] if b[CONF_ID] != target
-            ]
-            self._options[CONF_SWITCHES] = [
-                s for s in self._options[CONF_SWITCHES] if s[CONF_ID] != target
-            ]
-            return await self.async_step_init()
+            return self._save(
+                buttons=[b for b in self._buttons() if b[CONF_ID] != target],
+                switches=[s for s in self._switches() if s[CONF_ID] != target],
+            )
 
-        options = [
-            selector.SelectOptionDict(value=cid, label=f"[{kind}] {name}")
-            for cid, kind, name in items
-        ]
-        schema = vol.Schema(
-            {
-                vol.Required("target"): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=options,
-                        mode=selector.SelectSelectorMode.LIST,
-                    )
-                ),
-            }
+        return self.async_show_form(
+            step_id="remove",
+            data_schema=_target_schema(items),
         )
-        return self.async_show_form(step_id="remove", data_schema=schema)
-
-    async def async_step_save(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Persist all pending changes."""
-        return self.async_create_entry(title="", data=self._options)

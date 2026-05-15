@@ -27,12 +27,19 @@
     "step": {
       "init": {
         "title": "Manage commands",
-        "description": "Add, remove, or save the buttons and switches on this device.",
+        "description": "Add, edit, or remove the buttons and switches on this device. Changes save automatically.",
         "menu_options": {
-          "add_button": "Add a button",
-          "add_switch": "Add a switch",
-          "remove": "Remove a command",
-          "save": "Save and close"
+          "add": "Add a command",
+          "edit": "Edit a command",
+          "remove": "Remove a command"
+        }
+      },
+      "add": {
+        "title": "Add a command",
+        "description": "Pick the type of command to add.",
+        "menu_options": {
+          "button": "Button",
+          "switch": "Switch"
         }
       },
       "add_button": {
@@ -48,6 +55,33 @@
       "add_switch": {
         "title": "Add a switch",
         "description": "A switch sends one code when turned on and another when turned off. Each is a list of alternating positive and negative microsecond pulses.",
+        "data": {
+          "name": "Switch name",
+          "frequency": "Frequency (Hz)",
+          "on_timings": "On-code timings (µs)",
+          "off_timings": "Off-code timings (µs)",
+          "repeat_count": "Repeat count"
+        }
+      },
+      "edit": {
+        "title": "Edit a command",
+        "data": {
+          "target": "Command to edit"
+        }
+      },
+      "edit_button": {
+        "title": "Edit button",
+        "description": "Update the name, frequency, or timings of this button. Timings are alternating positive (mark) and negative (space) microseconds.",
+        "data": {
+          "name": "Button name",
+          "frequency": "Frequency (Hz)",
+          "timings": "Pulse timings (µs)",
+          "repeat_count": "Repeat count"
+        }
+      },
+      "edit_switch": {
+        "title": "Edit switch",
+        "description": "Update the name, frequency, or timings of this switch. Each code is a list of alternating positive and negative microsecond pulses.",
         "data": {
           "name": "Switch name",
           "frequency": "Frequency (Hz)",
