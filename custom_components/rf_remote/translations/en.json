@@ -2,8 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add an RF device",
-        "description": "Pick a Radio Frequency transmitter and give this device a name. After it is added, use Configure to add buttons and switches.",
+        "title": "Choose RF frequency",
+        "description": "Pick the frequency this device transmits at. Most cheap 433 MHz remotes use 433.92 MHz. Pick a preset or type a custom value in hertz.",
+        "data": {
+          "frequency": "Frequency"
+        }
+      },
+      "transmitter": {
+        "title": "Choose a transmitter",
+        "description": "Pick a Radio Frequency transmitter that supports {frequency_mhz} MHz and give this device a name. After it is added, use Configure to add buttons and switches.",
         "data": {
           "name": "Device name",
           "transmitter": "RF transmitter"
@@ -20,7 +27,13 @@
     "step": {
       "init": {
         "title": "Manage commands",
-        "description": "Add, remove, or save the buttons and switches on this device."
+        "description": "Add, remove, or save the buttons and switches on this device.",
+        "menu_options": {
+          "add_button": "Add a button",
+          "add_switch": "Add a switch",
+          "remove": "Remove a command",
+          "save": "Save and close"
+        }
       },
       "add_button": {
         "title": "Add a button",
@@ -49,12 +62,6 @@
           "target": "Command to remove"
         }
       }
-    },
-    "menu_options": {
-      "add_button": "Add a button",
-      "add_switch": "Add a switch",
-      "remove": "Remove a command",
-      "save": "Save and close"
     },
     "error": {
       "invalid_timings": "Timings must be a comma-separated list or JSON array of integers (microseconds)."

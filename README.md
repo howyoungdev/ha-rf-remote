@@ -98,6 +98,62 @@ Any of these will produce a timing list you can paste in:
   the integration if you do.
 - OOK modulation only (matches the Home Assistant 2026.5 platform).
 
+## Development
+
+This repository expects a Home Assistant `core` checkout as a sibling
+directory (`../core`) with its `.venv` and `config/` already prepared.
+
+The local debug environment is wired up like this:
+
+- `core/config/custom_components/rf_remote` is a **symlink** to
+  `ha-rf/custom_components/rf_remote/`. Edits to this repo are picked up
+  on the next HA restart.
+- `core/config/configuration.yaml` enables `debug` log level for
+  `custom_components.rf_remote` and `homeassistant.components.radio_frequency`.
+
+### Launch
+
+From VS Code, open the `core/` workspace and run the **Home Assistant**
+debug configuration. It runs `python -m homeassistant -c config --debug`
+inside `core/.venv`.
+
+From a terminal:
+
+```bash
+cd ../core
+.venv/bin/hass -c config --debug
+```
+
+Then open <http://localhost:8123>.
+
+### Reload after a change
+
+For most edits (`button.py`, `switch.py`, `entity.py`,
+`config_flow.py`) a full HA restart is required because custom
+integrations aren't hot-reloaded. Translations (`strings.json`,
+`translations/en.json`) also need a restart.
+
+### Verify the integration loads
+
+```bash
+cd ../core
+.venv/bin/python -c "import sys; sys.path.insert(0, 'config'); import custom_components.rf_remote; print('ok')"
+```
+
+### Testing without real RF hardware
+
+The new integration is only useful once at least one `radio_frequency`
+transmitter entity exists. Options:
+
+- An **ESPHome** node configured with `remote_transmitter` exposing a
+  `radio_frequency.*` entity.
+- A **Sonoff RF Bridge** (Tasmota / ESPHome flavour) running an HA
+  integration that registers a transmitter.
+- A throwaway dev-only **fake transmitter** custom component that
+  registers a stub `RadioFrequencyTransmitterEntity` and just logs the
+  command. Useful for exercising config/options flow and entity wiring
+  in CI without hardware — not shipped here yet; ask if you'd like one.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 import voluptuous as vol
+
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -89,33 +90,68 @@ def _timings_selector() -> selector.TextSelector:
     return selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 
 
+FREQUENCY_PRESETS: list[selector.SelectOptionDict] = [
+    selector.SelectOptionDict(value="315000000", label="315 MHz"),
+    selector.SelectOptionDict(value="433000000", label="433 MHz"),
+    selector.SelectOptionDict(value="433920000", label="433.92 MHz"),
+    selector.SelectOptionDict(value="868000000", label="868 MHz"),
+    selector.SelectOptionDict(value="915000000", label="915 MHz"),
+]
+
+
 class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle the initial config flow: pick a name and a transmitter."""
+    """Two-step config flow: pick frequency, then name + compatible transmitter."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        self._frequency: int = DEFAULT_FREQUENCY
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose a name and a Radio Frequency transmitter."""
+        """Step 1: pick the RF frequency this device transmits at."""
         try:
-            from homeassistant.components.radio_frequency import (  # noqa: PLC0415
-                ModulationType,
-                async_get_transmitters,
-            )
+            import homeassistant.components.radio_frequency  # noqa: F401, PLC0415
         except ImportError:
             return self.async_abort(reason="rf_platform_missing")
 
-        # The radio_frequency component is loaded on demand (by transmitter
-        # integrations that depend on it). Ensure it's loaded before querying
-        # its API — otherwise async_get_transmitters raises HomeAssistantError.
+        # Load the radio_frequency core component now so step 2 can query it.
         if "radio_frequency" not in self.hass.config.components:
             await async_setup_component(self.hass, "radio_frequency", {})
 
+        if user_input is not None:
+            self._frequency = int(user_input[CONF_FREQUENCY])
+            return await self.async_step_transmitter()
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_FREQUENCY, default=str(DEFAULT_FREQUENCY)
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=FREQUENCY_PRESETS,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        custom_value=True,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    async def async_step_transmitter(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Step 2: pick a name and a transmitter that supports the chosen frequency."""
+        from homeassistant.components.radio_frequency import (  # noqa: PLC0415
+            ModulationType,
+            async_get_transmitters,
+        )
+
         try:
-            transmitters = await async_get_transmitters(
+            transmitters = async_get_transmitters(
                 self.hass,
-                frequency=DEFAULT_FREQUENCY,
+                frequency=self._frequency,
                 modulation=ModulationType.OOK,
             )
         except HomeAssistantError:
@@ -134,6 +170,7 @@ class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
                 data={
                     CONF_NAME: user_input[CONF_NAME],
                     CONF_TRANSMITTER: user_input[CONF_TRANSMITTER],
+                    CONF_FREQUENCY: self._frequency,
                 },
                 options={CONF_BUTTONS: [], CONF_SWITCHES: []},
             )
@@ -146,7 +183,13 @@ class RfRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema)
+        return self.async_show_form(
+            step_id="transmitter",
+            data_schema=schema,
+            description_placeholders={
+                "frequency_mhz": f"{self._frequency / 1_000_000:g}"
+            },
+        )
 
     @staticmethod
     @callback
@@ -199,7 +242,10 @@ class RfRemoteOptionsFlow(OptionsFlow):
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): selector.TextSelector(),
-                vol.Required(CONF_FREQUENCY, default=DEFAULT_FREQUENCY): _frequency_selector(),
+                vol.Required(
+                    CONF_FREQUENCY,
+                    default=self._entry.data.get(CONF_FREQUENCY, DEFAULT_FREQUENCY),
+                ): _frequency_selector(),
                 vol.Required(CONF_TIMINGS): _timings_selector(),
                 vol.Required(
                     CONF_REPEAT_COUNT, default=DEFAULT_REPEAT_COUNT
@@ -239,7 +285,10 @@ class RfRemoteOptionsFlow(OptionsFlow):
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): selector.TextSelector(),
-                vol.Required(CONF_FREQUENCY, default=DEFAULT_FREQUENCY): _frequency_selector(),
+                vol.Required(
+                    CONF_FREQUENCY,
+                    default=self._entry.data.get(CONF_FREQUENCY, DEFAULT_FREQUENCY),
+                ): _frequency_selector(),
                 vol.Required("on_timings"): _timings_selector(),
                 vol.Required("off_timings"): _timings_selector(),
                 vol.Required(
